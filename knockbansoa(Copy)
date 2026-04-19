@@ -1,0 +1,183 @@
+--// CRE: Daohua
+
+--// SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+
+--// SETTINGS
+local DIST_FLY = 50
+
+--// GUI
+local gui = Instance.new("ScreenGui", game.CoreGui)
+
+local Main = Instance.new("Frame", gui)
+Main.Size = UDim2.new(0,220,0,260)
+Main.Position = UDim2.new(0.05,0,0.3,0)
+Main.BackgroundColor3 = Color3.fromRGB(25,25,25)
+Main.Active = true
+Main.Draggable = true
+
+-- TITLE
+local Title = Instance.new("TextLabel", Main)
+Title.Size = UDim2.new(1,0,0,35)
+Title.Text = "NPC MENU PRO | CRE: Daohua"
+Title.BackgroundColor3 = Color3.fromRGB(40,40,40)
+Title.TextColor3 = Color3.new(1,1,1)
+
+-- BUTTON
+local function createButton(name, posY)
+    local btn = Instance.new("TextButton", Main)
+    btn.Size = UDim2.new(0.9,0,0,35)
+    btn.Position = UDim2.new(0.05,0,0,posY)
+    btn.Text = name.." : OFF"
+    btn.BackgroundColor3 = Color3.fromRGB(60,60,60)
+    btn.TextColor3 = Color3.new(1,1,1)
+    return btn
+end
+
+local btnESP = createButton("ESP", 50)
+local btnFly = createButton("FLY NPC", 95)
+local btnClip = createButton("NOCLIP", 140)
+
+-- STATES
+local espOn = false
+local flyOn = false
+local noclipOn = false
+
+btnESP.MouseButton1Click:Connect(function()
+    espOn = not espOn
+    btnESP.Text = "ESP : "..(espOn and "ON" or "OFF")
+end)
+
+btnFly.MouseButton1Click:Connect(function()
+    flyOn = not flyOn
+    btnFly.Text = "FLY NPC : "..(flyOn and "ON" or "OFF")
+end)
+
+btnClip.MouseButton1Click:Connect(function()
+    noclipOn = not noclipOn
+    btnClip.Text = "NOCLIP : "..(noclipOn and "ON" or "OFF")
+end)
+
+--// ESP
+local espCache = {}
+
+local function createESP(npc)
+    if espCache[npc] then return end
+    local h = Instance.new("Highlight")
+    h.FillColor = Color3.fromRGB(255,0,0)
+    h.OutlineColor = Color3.new(1,1,1)
+    h.FillTransparency = 0.5
+    h.Parent = npc
+    espCache[npc] = h
+end
+
+local function removeESP(npc)
+    if espCache[npc] then
+        espCache[npc]:Destroy()
+        espCache[npc] = nil
+    end
+end
+
+-- GET NPC
+local function getNPCs()
+    local t = {}
+    for _,v in pairs(workspace:GetDescendants()) do
+        if v:FindFirstChild("Humanoid")
+        and v:FindFirstChild("HumanoidRootPart")
+        and not Players:GetPlayerFromCharacter(v) then
+            table.insert(t, v)
+        end
+    end
+    return t
+end
+
+-- CHECK MOVE
+local function isMoving(hum)
+    return hum.MoveDirection.Magnitude > 0.05
+        or hum:GetState() == Enum.HumanoidStateType.Running
+end
+
+-- SAVE POS
+local savedCFrame = nil
+local bv = nil
+
+-- LOOP
+RunService.RenderStepped:Connect(function()
+    local char = player.Character
+    if not char then return end
+    
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+
+    -- NOCLIP
+    if noclipOn then
+        for _,v in pairs(char:GetDescendants()) do
+            if v:IsA("BasePart") then
+                v.CanCollide = false
+            end
+        end
+    end
+
+    local closestNPC = nil
+    local closestDist = math.huge
+
+    for _,npc in pairs(getNPCs()) do
+        local hrp = npc.HumanoidRootPart
+        local hum = npc.Humanoid
+
+        if espOn then
+            createESP(npc)
+        else
+            removeESP(npc)
+        end
+
+        if isMoving(hum) then
+            local dist = (hrp.Position - root.Position).Magnitude
+            if dist < closestDist then
+                closestDist = dist
+                closestNPC = npc
+            end
+        end
+    end
+
+    -- FLY
+    if flyOn and closestNPC then
+        if not savedCFrame then
+            savedCFrame = root.CFrame
+        end
+
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.MaxForce = Vector3.new(1e5,1e5,1e5)
+            bv.Parent = root
+        end
+
+        local hrp = closestNPC.HumanoidRootPart
+        local targetPos = hrp.Position + (hrp.CFrame.LookVector * DIST_FLY)
+
+        bv.Velocity = (targetPos - root.Position) * 5
+        root.CFrame = CFrame.new(root.Position, hrp.Position)
+    else
+        if bv then bv.Velocity = Vector3.zero end
+    end
+
+    -- RETURN
+    if flyOn and not closestNPC and savedCFrame then
+        flyOn = false
+        btnFly.Text = "FLY NPC : OFF"
+
+        if bv then bv:Destroy() bv = nil end
+
+        root.CFrame = savedCFrame
+        savedCFrame = nil
+    end
+
+    if not flyOn and savedCFrame then
+        if bv then bv:Destroy() bv = nil end
+        root.CFrame = savedCFrame
+        savedCFrame = nil
+    end
+end)
